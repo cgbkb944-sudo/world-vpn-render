@@ -28,7 +28,8 @@ public class MainActivity extends Activity {
     private boolean busy=false,loggedIn=false;
     private final Map<String,String> labels=new LinkedHashMap<>();
     @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);labels.put("overview","Обзор");labels.put("orders","Заказы");labels.put("users","Пользователи");labels.put("staff","Сотрудники");labels.put("products","Каталог");labels.put("finance","Финансы");labels.put("support","Поддержка");labels.put("sellers","Продавцы");labels.put("activity","Журнал");labels.put("servers","Сервисы");showHome("гость");}
-    private int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+0.5f);}\n    private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(radius);d.setStroke(1,Color.rgb(31,67,88));return d;}
+    private int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+0.5f);}
+    private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(radius);d.setStroke(1,Color.rgb(31,67,88));return d;}
     private TextView txt(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
     private LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
     private void shell(String title){
