@@ -46,7 +46,7 @@ async function provision({ region, name, telegramId, termCode, isTest=false, tar
   else result=await panel(region,"/create","POST",{name,expires_at:exp,device_limit:isTest?1:Number(process.env.VPN_DEVICE_LIMIT||1),traffic_limit_gb:Number(process.env.VPN_TRAFFIC_LIMIT_GB||0),manual:false});
   const client=pickClient(result), url=subUrl(client)||subUrl(await getClient(region,name));
   if(!url)throw new Error("H1Cloud returned no subscription URL");
-  await pool.query("INSERT INTO vpn_clients(telegram_id,region,client_name,subscription_url,expires_at,updated_at) VALUES($1,$2,$3,$4,$5,NOW()) ON CONFLICT(telegram_id) DO UPDATE SET region=EXCLUDED.region,client_name=EXCLUDED.client_name,subscription_url=EXCLUDED.subscription_url,expires_at=EXCLUDED.expires_at,updated_at=NOW()",[String(telegramId),region,name,url,exp]);
+  await pool.query("INSERT INTO vpn_clients(telegram_id,region,client_name,subscription_url,expires_at,updated_at) VALUES($1,$2,$3,$4,$5,NOW()) ON CONFLICT(telegram_id,region) DO UPDATE SET client_name=EXCLUDED.client_name,subscription_url=EXCLUDED.subscription_url,expires_at=EXCLUDED.expires_at,updated_at=NOW()",[String(telegramId),region,name,url,exp]);
   return {subscription_url:url,expires_at:exp,client_name:name,region};
 }
 async function telegram(method,payload) {
@@ -56,7 +56,7 @@ async function telegram(method,payload) {
 }
 function secureEqual(a,b){if(typeof a!=="string"||typeof b!=="string")return false;const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&crypto.timingSafeEqual(x,y);}
 async function migrate(){await pool.query(`
-CREATE TABLE IF NOT EXISTS vpn_clients(telegram_id TEXT PRIMARY KEY, region TEXT NOT NULL DEFAULT 'es', client_name TEXT NOT NULL, subscription_url TEXT NOT NULL, expires_at BIGINT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE TABLE IF NOT EXISTS vpn_clients(telegram_id TEXT NOT NULL, region TEXT NOT NULL DEFAULT 'es', client_name TEXT NOT NULL, subscription_url TEXT NOT NULL, expires_at BIGINT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY(telegram_id,region));
 CREATE TABLE IF NOT EXISTS vpn_orders(order_id TEXT PRIMARY KEY, telegram_id TEXT NOT NULL, region TEXT NOT NULL DEFAULT 'es', term_code TEXT NOT NULL, amount_rub INTEGER NOT NULL, status TEXT NOT NULL, target_expires_at BIGINT, result_json JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 `); }
 app.get("/health",async(_req,res)=>{if(!process.env.DATABASE_URL)return res.json({ok:true,service:"world-vpn-render",mode:"setup",database:"not_configured"});try{await pool.query("SELECT 1");res.json({ok:true,service:"world-vpn-render",database:"ok",regions:Object.fromEntries(Object.entries(REGIONS).map(([k,v])=>[k,{configured:!!(v.url&&v.token)}]))});}catch{json(res,503,{ok:false,database:"unavailable"});}});
@@ -87,4 +87,10 @@ app.post("/api/shop/activate",async(req,res)=>{try{
 }catch(e){console.error("shop_activation_error",e.message);json(res,502,{error:"VPN provisioning failed"});}});
 app.use((err,_req,res,_next)=>{console.error("request_error",err.message);json(res,400,{error:"Invalid request"});});
 if (process.env.DATABASE_URL) { await migrate(); } else { console.warn("DATABASE_URL is missing; service starts in setup mode only"); }
+if (process.env.DATABASE_URL && process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_WEBHOOK_SECRET && process.env.H1_ES_API_TOKEN && process.env.H1_DE_API_TOKEN) {
+  try {
+    await telegram("setWebhook", { url: "https://world-vpn-render.onrender.com/telegram/webhook", secret_token: process.env.TELEGRAM_WEBHOOK_SECRET, allowed_updates: ["message"] });
+    console.log("Telegram webhook registered");
+  } catch (e) { console.error("Telegram webhook registration failed:", e.message); }
+} else { console.warn("Telegram webhook registration skipped: database, Telegram, or both region credentials are not configured"); }
 app.listen(PORT,"0.0.0.0",()=>console.log("WORLD VPN Render API listening on "+PORT));
