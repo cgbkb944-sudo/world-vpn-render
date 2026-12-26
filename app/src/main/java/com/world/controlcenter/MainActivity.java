@@ -24,7 +24,7 @@ public class MainActivity extends Activity {
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private final CookieManager cookies=new CookieManager(null,CookiePolicy.ACCEPT_ALL);
     private LinearLayout root,body,nav;
-    private String current="overview",email="";
+    private String current="overview",email="",currentRole="owner";
     private boolean busy=false,loggedIn=false;
     private final Map<String,String> labels=new LinkedHashMap<>();
     @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);CookieHandler.setDefault(cookies);labels.put("overview","Обзор");labels.put("orders","Заказы");labels.put("users","Пользователи");labels.put("staff","Сотрудники");labels.put("products","Каталог");labels.put("finance","Финансы");labels.put("support","Поддержка");labels.put("sellers","Продавцы");labels.put("activity","Журнал");labels.put("servers","Сервисы");showLogin();}
@@ -35,7 +35,10 @@ public class MainActivity extends Activity {
         root=col();root.setBackgroundColor(BG);root.setPadding(18,22,18,14);
         ScrollView sc=new ScrollView(this);body=col();body.setPadding(0,0,0,18);sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
         body.addView(txt("WORLD CONTROL CENTER",11,CYAN,true));TextView h=txt(title,24,WHITE,true);h.setPadding(0,5,0,16);body.addView(h);
-        nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER);nav.setPadding(0,8,0,0);root.addView(nav);setContentView(root);
+        nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER);nav.setPadding(0,8,0,0);nav.setOrientation(LinearLayout.HORIZONTAL);
+        Button home=btn("Главная",()->showHome(currentRole));Button shop=btn("SHOP",()->showShop());Button vpn=btn("VPN",()->showVpn());
+        for(Button item:new Button[]{home,shop,vpn}){LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(0,48,1);np.setMargins(3,0,3,0);nav.addView(item,np);}
+        root.addView(nav);setContentView(root);
     }
     private Button btn(String label,Runnable r){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(11);b.setTextColor(CYAN);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(PANEL));b.setOnClickListener(v->r.run());return b;}
     private void card(String title,String detail){LinearLayout c=col();c.setPadding(15,13,15,13);c.setBackground(shape(PANEL,18));c.addView(txt(title,15,WHITE,true));TextView d=txt(detail,12,MUTED,false);d.setPadding(0,6,0,0);c.addView(d);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,0,0,10);body.addView(c,p);}
@@ -45,7 +48,7 @@ public class MainActivity extends Activity {
         EditText e=new EditText(this);e.setSingleLine(true);e.setTextColor(WHITE);e.setHintTextColor(MUTED);e.setHint("Служебная почта");e.setInputType(33);e.setPadding(13,8,13,8);e.setBackground(shape(PANEL,12));body.addView(e);
         EditText p=new EditText(this);p.setSingleLine(true);p.setTextColor(WHITE);p.setHintTextColor(MUTED);p.setHint("Пароль");p.setInputType(129);p.setPadding(13,8,13,8);p.setBackground(shape(PANEL,12));LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);pp.setMargins(0,10,0,10);body.addView(p,pp);
         TextView status=txt("",12,MUTED,false);body.addView(status);
-        addAction("ВОЙТИ",()->{if(busy)return;String em=e.getText().toString().trim(),pw=p.getText().toString();if(em.isEmpty()||pw.isEmpty()){status.setText("Заполни почту и пароль.");return;}busy=true;status.setText("Проверяем доступ…");io.execute(()->{try{JSONObject data=new JSONObject();data.put("email",em);data.put("password",pw);JSONObject res=request(SHOP,"/api/login","POST",data);JSONObject me=request(SHOP,"/api/session","GET",null);runOnUiThread(()->{busy=false;email=em;loggedIn=true;current="overview";showHome(me.optString("role","owner"));});}catch(Exception ex){runOnUiThread(()->{busy=false;status.setText(message(ex));});}});});
+        addAction("ВОЙТИ",()->{if(busy)return;String em=e.getText().toString().trim(),pw=p.getText().toString();if(em.isEmpty()||pw.isEmpty()){status.setText("Заполни почту и пароль.");return;}busy=true;status.setText("Проверяем доступ…");io.execute(()->{try{JSONObject data=new JSONObject();data.put("email",em);data.put("password",pw);JSONObject res=request(SHOP,"/api/login","POST",data);JSONObject me=request(SHOP,"/api/session","GET",null);runOnUiThread(()->{busy=false;email=em;loggedIn=true;currentRole=me.optString("role","owner");current="overview";showHome(currentRole);});}catch(Exception ex){runOnUiThread(()->{busy=false;String m=message(ex);status.setText((m.toLowerCase(Locale.ROOT).contains("неверная почта")||m.contains("401"))?"Сервер отклонил вход. Нужен отдельный пароль WORLD CONTROL CENTER, не пароль от Gmail. Проверь настройки владельца на сервере.":m);});}});});
     }
     private void showHome(String role){
         shell("Панель управления");card("WORLD TG SHOP","Подключение к действующей административной панели. Роль: "+role);card("WORLD VPN","Испания и Германия. Пока доступны проверка состояния API и конфигурации регионов.");
