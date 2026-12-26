@@ -95,10 +95,17 @@ app.post("/api/shop/activate",async(req,res)=>{try{
 }catch(e){console.error("shop_activation_error",e.message);json(res,502,{error:"VPN provisioning failed"});}});
 app.use((err,_req,res,_next)=>{console.error("request_error",err.message);json(res,400,{error:"Invalid request"});});
 if (process.env.DATABASE_URL) { await migrate(); } else { console.warn("DATABASE_URL is missing; service starts in setup mode only"); }
-if (process.env.DATABASE_URL && process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_WEBHOOK_SECRET) {
+async function registerTelegramWebhook(attempt=1) {
   try {
     await telegram("setWebhook", { url: "https://world-vpn-render.onrender.com/telegram/webhook", secret_token: process.env.TELEGRAM_WEBHOOK_SECRET, allowed_updates: ["message"] });
     console.log("Telegram webhook registered");
-  } catch (e) { console.error("Telegram webhook registration failed:", e.message); }
+  } catch (e) {
+    console.error("Telegram webhook registration failed (attempt "+attempt+"):", e.message);
+    const delay = Math.min(300000, 5000 * (2 ** Math.min(attempt-1, 6)));
+    setTimeout(() => registerTelegramWebhook(attempt+1), delay).unref?.();
+  }
+}
+if (process.env.DATABASE_URL && process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_WEBHOOK_SECRET) {
+  await registerTelegramWebhook();
 } else { console.warn("Telegram webhook registration skipped: database, Telegram bot token, or webhook secret is not configured"); }
 app.listen(PORT,"0.0.0.0",()=>console.log("WORLD VPN Render API listening on "+PORT));
