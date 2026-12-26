@@ -9,6 +9,7 @@ app.use(express.json({ limit: "256kb", verify: (req, _res, buf) => { req.rawBody
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_URL?.includes("localhost") ? false : { rejectUnauthorized: false } });
 const PORT = Number(process.env.PORT || 3000);
 const ADMIN_IDS = new Set(String(process.env.ADMIN_TELEGRAM_IDS || "").split(",").map(x => x.trim()).filter(Boolean));
+const ADMIN_KEYBOARD = { keyboard: [[{text:"📊 Статус серверов"}],[{text:"🇪🇸 Подключения: Испания"},{text:"🇩🇪 Подключения: Германия"}],[{text:"🔑 Тестовый ключ: Испания"},{text:"🔑 Тестовый ключ: Германия"}],[{text:"ℹ️ Помощь"}]], resize_keyboard:true, is_persistent:true };
 const TARIFFS = { "1d": { rub:1, days:1, months:0 }, "1w": { rub:29, days:7, months:0 }, "1m": { rub:119, days:0, months:1 }, "2m": { rub:219, days:0, months:2 }, "3m": { rub:309, days:0, months:3 }, "4m": { rub:399, days:0, months:4 }, "5m": { rub:479, days:0, months:5 }, "6m": { rub:549, days:0, months:6 } };
 const REGIONS = {
   es: { label:"Испания", url:process.env.H1_ES_API_URL, token:process.env.H1_ES_API_TOKEN },
@@ -51,7 +52,8 @@ async function provision({ region, name, telegramId, termCode, isTest=false, tar
 }
 async function telegram(method,payload) {
   if(!process.env.TELEGRAM_BOT_TOKEN)throw new Error("Telegram bot token is not configured");
-  const r=await fetch("https://api.telegram.org/bot"+process.env.TELEGRAM_BOT_TOKEN+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
+  const outgoing = method === "sendMessage" && ADMIN_IDS.has(String(payload.chat_id)) ? { ...payload, reply_markup: payload.reply_markup || ADMIN_KEYBOARD } : payload;
+  const r=await fetch("https://api.telegram.org/bot"+process.env.TELEGRAM_BOT_TOKEN+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(outgoing)});
   const d=await r.json().catch(()=>({})); if(!r.ok||!d.ok)throw new Error("Telegram API request failed"); return d.result;
 }
 function secureEqual(a,b){if(typeof a!=="string"||typeof b!=="string")return false;const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&crypto.timingSafeEqual(x,y);}
@@ -70,7 +72,8 @@ app.post("/telegram/webhook",async(req,res)=>{try{
   else if(cmd==="/status"){const lines=Object.entries(REGIONS).map(([k,r])=>k.toUpperCase()+" "+r.label+": "+(r.url&&r.token?"секреты заданы":"не настроен"));await telegram("sendMessage",{chat_id:chat,text:lines.join("\n")});}
   else if(cmd==="/inbounds"){const c=regionCode(parts[1]);if(!c)await telegram("sendMessage",{chat_id:chat,text:"Укажите регион: /inbounds es или /inbounds de"});else{const d=await panel(c,"/inbounds"),list=d.inbounds||d.items||d.data||[];await telegram("sendMessage",{chat_id:chat,text:"Подключения "+REGIONS[c].label+":\n"+(Array.isArray(list)?list.map(x=>"• "+(x.name||x.tag||"Подключение")+" (ID: "+(x.id??"—")+")").join("\n"):"Список не распознан")});}}
   else if(cmd==="/testkey"){const c=regionCode(parts[1]);if(!c){await telegram("sendMessage",{chat_id:chat,text:"Укажите регион: /testkey es или /testkey de"});}else{const result=await provision({region:c,name:"worldvpn_test_"+uid+"_"+c,telegramId:uid,isTest:true});await telegram("sendMessage",{chat_id:chat,text:"Тестовый ключ WORLD VPN · "+REGIONS[c].label+" · 1 день\n\n"+result.subscription_url});}}
-  else await telegram("sendMessage",{chat_id:chat,text:"Неизвестная команда. Используйте /start."});
+  else if(cmd==="/help"){await telegram("sendMessage",{chat_id:chat,text:"Панель WORLD VPN ADMIN\\n\\n📊 Статус серверов — проверка настроек регионов.\\n🇪🇸 /inbounds es — список подключений Испании.\\n🇩🇪 /inbounds de — список подключений Германии.\\n🔑 /testkey es|de — создать тестовый ключ на 1 день.\\n\\nКнопки меню доступны внизу чата."});}
+  else await telegram("sendMessage",{chat_id:chat,text:"Неизвестная команда. Нажмите ℹ️ Помощь или используйте /start."});
   res.json({ok:true});
 }catch(e){console.error("telegram_webhook_error",e.message);json(res,500,{error:"Webhook failed"});}});
 app.post("/api/shop/activate",async(req,res)=>{try{
