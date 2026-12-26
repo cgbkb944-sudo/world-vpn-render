@@ -27,7 +27,7 @@ public class MainActivity extends Activity {
     private String current="overview",email="",currentRole="owner";
     private boolean busy=false,loggedIn=false;
     private final Map<String,String> labels=new LinkedHashMap<>();
-    @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);CookieHandler.setDefault(cookies);labels.put("overview","Обзор");labels.put("orders","Заказы");labels.put("users","Пользователи");labels.put("staff","Сотрудники");labels.put("products","Каталог");labels.put("finance","Финансы");labels.put("support","Поддержка");labels.put("sellers","Продавцы");labels.put("activity","Журнал");labels.put("servers","Сервисы");showLogin();}
+    @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);CookieHandler.setDefault(cookies);labels.put("overview","Обзор");labels.put("orders","Заказы");labels.put("users","Пользователи");labels.put("staff","Сотрудники");labels.put("products","Каталог");labels.put("finance","Финансы");labels.put("support","Поддержка");labels.put("sellers","Продавцы");labels.put("activity","Журнал");labels.put("servers","Сервисы");showHome("гость");}
     private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(radius);d.setStroke(1,Color.rgb(31,67,88));return d;}
     private TextView txt(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
     private LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
@@ -43,25 +43,47 @@ public class MainActivity extends Activity {
     private Button btn(String label,Runnable r){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(11);b.setTextColor(CYAN);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(PANEL));b.setOnClickListener(v->r.run());return b;}
     private void card(String title,String detail){LinearLayout c=col();c.setPadding(15,13,15,13);c.setBackground(shape(PANEL,18));c.addView(txt(title,15,WHITE,true));TextView d=txt(detail,12,MUTED,false);d.setPadding(0,6,0,0);c.addView(d);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,0,0,10);body.addView(c,p);}
     private void addAction(String label,Runnable r){Button b=btn(label,r);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,49);p.setMargins(0,0,0,8);body.addView(b,p);}
-    private void showLogin(){
-        loggedIn=false;shell("Вход администратора");card("Защищённая авторизация","Вход проверяется сервером WORLD TG SHOP. Пароль не сохраняется в приложении.");
-        EditText e=new EditText(this);e.setSingleLine(true);e.setTextColor(WHITE);e.setHintTextColor(MUTED);e.setHint("Служебная почта");e.setInputType(33);e.setPadding(13,8,13,8);e.setBackground(shape(PANEL,12));body.addView(e);
-        EditText p=new EditText(this);p.setSingleLine(true);p.setTextColor(WHITE);p.setHintTextColor(MUTED);p.setHint("Пароль");p.setInputType(129);p.setPadding(13,8,13,8);p.setBackground(shape(PANEL,12));LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,-2);pp.setMargins(0,10,0,12);body.addView(p,pp);
-        TextView status=txt("",13,MUTED,false);status.setPadding(10,8,10,8);status.setBackground(shape(PANEL,10));body.addView(status);
-        final Button[] loginButton=new Button[1];Button login=btn("ВОЙТИ В АДМИН-ПАНЕЛЬ",()->{if(busy)return;String em=e.getText().toString().trim(),pw=p.getText().toString();if(em.isEmpty()||pw.isEmpty()){status.setText("Заполни почту и пароль.");return;}busy=true;loginButton[0].setEnabled(false);loginButton[0].setText("ПРОВЕРЯЕМ ДОСТУП…");status.setText("Связываемся с сервером…");io.execute(()->{try{JSONObject data=new JSONObject();data.put("email",em);data.put("password",pw);request(SHOP,"/api/login","POST",data);JSONObject me=request(SHOP,"/api/session","GET",null);runOnUiThread(()->{busy=false;email=em;loggedIn=true;currentRole=me.optString("role","owner");current="overview";showHome(currentRole);});}catch(Exception ex){runOnUiThread(()->{busy=false;loginButton[0].setEnabled(true);loginButton[0].setText("ВОЙТИ В АДМИН-ПАНЕЛЬ");String m=message(ex);status.setText((m.toLowerCase(Locale.ROOT).contains("неверная почта")||m.contains("401"))?"Неверная почта или пароль. Используй пароль WORLD CONTROL CENTER, не пароль Gmail.":m);});}});});
-        loginButton[0]=login;login.setTextColor(BG);login.setTextSize(15);login.setTypeface(Typeface.DEFAULT,Typeface.BOLD);login.setBackgroundTintList(android.content.res.ColorStateList.valueOf(CYAN));login.setMinHeight(58);login.setPadding(12,10,12,10);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,60);lp.setMargins(0,12,0,10);body.addView(login,lp);
-        TextView hint=txt("Вход владельца: служебная почта и отдельный пароль панели.",12,MUTED,false);hint.setPadding(2,4,2,12);body.addView(hint);
+    private void requireLogin(Runnable afterLogin){
+        if(loggedIn){afterLogin.run();return;}
+        EditText e=new EditText(this);e.setSingleLine(true);e.setHint("Почта владельца");e.setInputType(33);
+        EditText p=new EditText(this);p.setSingleLine(true);p.setHint("Пароль панели");p.setInputType(129);
+        LinearLayout form=col();form.setPadding(8,4,8,4);form.addView(e);form.addView(p);
+        TextView note=txt("Вход проверяется сервером. Пароль не сохраняется в приложении.",12,MUTED,false);form.addView(note);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Подтверждение администратора").setView(form).setNegativeButton("Отмена",null).setPositiveButton("Войти",null).create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(w->{
+            if(busy)return;String em=e.getText().toString().trim(),pw=p.getText().toString();
+            if(em.isEmpty()||pw.isEmpty()){note.setText("Заполни почту и пароль.");return;}
+            busy=true;dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);note.setText("Проверяем доступ…");
+            io.execute(()->{try{JSONObject data=new JSONObject();data.put("email",em);data.put("password",pw);request(SHOP,"/api/login","POST",data);JSONObject me=request(SHOP,"/api/session","GET",null);
+                runOnUiThread(()->{busy=false;email=em;loggedIn=true;currentRole=me.optString("role","owner");dialog.dismiss();afterLogin.run();});
+            }catch(Exception ex){runOnUiThread(()->{busy=false;dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);note.setText("Не удалось войти: "+message(ex));});}});
+        }));
+        dialog.show();
     }
     private void showHome(String role){
-        shell("Панель управления");card("WORLD TG SHOP","Подключение к действующей административной панели. Роль: "+role);card("WORLD VPN","Испания и Германия. Пока доступны проверка состояния API и конфигурации регионов.");
-        addAction("ОТКРЫТЬ WORLD TG SHOP",()->showShop());addAction("ОТКРЫТЬ WORLD VPN",()->showVpn());
-        addAction("Выйти из аккаунта",()->logout());
+        shell("Центр управления");
+        card("Единая панель WORLD","Выбери проект или нужный раздел. Административные действия защищены серверной авторизацией.");
+        Button shop=btn("WORLD TG SHOP  ·  МАГАЗИН",()->requireLogin(()->showShop()));
+        shop.setTextSize(16);shop.setTypeface(Typeface.DEFAULT,Typeface.BOLD);shop.setTextColor(BG);shop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(CYAN));
+        LinearLayout.LayoutParams big=new LinearLayout.LayoutParams(-1,76);big.setMargins(0,4,0,12);body.addView(shop,big);
+        Button vpn=btn("WORLD VPN  ·  СЕРВЕРЫ",()->showVpn());
+        vpn.setTextSize(16);vpn.setTypeface(Typeface.DEFAULT,Typeface.BOLD);vpn.setTextColor(WHITE);vpn.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(22,67,86)));
+        LinearLayout.LayoutParams big2=new LinearLayout.LayoutParams(-1,76);big2.setMargins(0,0,0,16);body.addView(vpn,big2);
+        card("БЫСТРЫЙ ДОСТУП","Разделы магазина открываются после подтверждения прав администратора.");
+        addAction("ЗАКАЗЫ И ПРОДАЖИ",()->requireLogin(()->load("orders")));
+        addAction("ПОЛЬЗОВАТЕЛИ",()->requireLogin(()->load("users")));
+        addAction("ФИНАНСЫ И ПЛАТЕЖИ",()->requireLogin(()->load("finance")));
+        addAction("ТОВАРЫ И КАТАЛОГ",()->requireLogin(()->load("products")));
+        addAction("ПРОДАВЦЫ И СОТРУДНИКИ",()->requireLogin(()->load("sellers")));
+        addAction("ПОДДЕРЖКА",()->requireLogin(()->load("support")));
+        addAction("ЖУРНАЛ ДЕЙСТВИЙ",()->requireLogin(()->load("activity")));
+        if(loggedIn)addAction("ВЫЙТИ ИЗ АККАУНТА",()->logout());
     }
     private void footer(String title){addAction("← Главная",()->showHome("owner"));addAction("↻ Обновить",()->load(title));}
-    private void showShop(){shell("WORLD TG SHOP");card("Администрирование магазина","Данные загружаются напрямую из защищённого Worker API. Доступ зависит от роли аккаунта.");for(String key:labels.keySet())addAction(labels.get(key),()->load(key));addAction("← Главная",()->showHome("owner"));load("overview");}
+    private void showShop(){if(!loggedIn){requireLogin(()->showShop());return;}shell("WORLD TG SHOP");card("Администрирование магазина","Данные загружаются напрямую из защищённого Worker API. Доступ зависит от роли аккаунта.");for(String key:labels.keySet())addAction(labels.get(key),()->load(key));addAction("← Главная",()->showHome("owner"));load("overview");}
     private void showVpn(){shell("WORLD VPN");card("Региональные серверы","Испания и Германия. Токены панелей остаются на сервере и не попадают в APK.");TextView status=txt("Загружаем состояние…",12,MUTED,false);body.addView(status);addAction("Проверить VPN API",()->vpnStatus(status));addAction("← Главная",()->showHome("owner"));vpnStatus(status);}
     private void vpnStatus(TextView status){status.setText("Проверяем…");io.execute(()->{try{JSONObject health=request(VPN,"/health","GET",null);JSONArray regions=requestArray(VPN,"/api/regions");StringBuilder s=new StringBuilder("API: ").append(health.optBoolean("ok")?"доступен":"ошибка").append("\nБаза VPN: ").append(health.optString("database","неизвестно"));for(int i=0;i<regions.length();i++){JSONObject x=regions.getJSONObject(i);s.append("\n").append(x.optString("name")).append(": ").append(x.optBoolean("configured")?"настроен":"не настроен");}runOnUiThread(()->status.setText(s.toString()));}catch(Exception ex){runOnUiThread(()->status.setText("Ошибка проверки: "+message(ex)));}});}
-    private void load(String section){if(!loggedIn)return;current=section;shell("WORLD TG SHOP · "+labels.getOrDefault(section,section));for(String key:labels.keySet())addAction(labels.get(key),()->load(key));addAction("WORLD VPN",()->showVpn());TextView state=txt("Загрузка данных…",12,MUTED,false);body.addView(state);addAction("← Главная",()->showHome("owner"));io.execute(()->{try{Object data=requestAny(SHOP,"/api/"+section,"GET",null);runOnUiThread(()->{state.setText("Данные обновлены");renderData(section,data);});}catch(Exception ex){runOnUiThread(()->state.setText("Не удалось загрузить: "+message(ex)));}});}
+    private void load(String section){if(!loggedIn){requireLogin(()->load(section));return;}current=section;shell("WORLD TG SHOP · "+labels.getOrDefault(section,section));for(String key:labels.keySet())addAction(labels.get(key),()->load(key));addAction("WORLD VPN",()->showVpn());TextView state=txt("Загрузка данных…",12,MUTED,false);body.addView(state);addAction("← Главная",()->showHome("owner"));io.execute(()->{try{Object data=requestAny(SHOP,"/api/"+section,"GET",null);runOnUiThread(()->{state.setText("Данные обновлены");renderData(section,data);});}catch(Exception ex){runOnUiThread(()->state.setText("Не удалось загрузить: "+message(ex)));}});}
     private void renderData(String section,Object data){
         if(data instanceof JSONObject){JSONObject o=(JSONObject)data;if(section.equals("overview")){JSONObject stats=o.optJSONObject("stats");if(stats!=null){Iterator<String> it=stats.keys();while(it.hasNext()){String k=it.next();card(k,format(stats.opt(k)));}}JSONArray orders=o.optJSONArray("orders");if(orders!=null)renderArray("Последние заказы",orders,section);}else if(section.equals("finance")){Iterator<String> it=o.keys();while(it.hasNext()){String k=it.next();Object v=o.opt(k);if(v instanceof JSONArray)renderArray(k,(JSONArray)v,section);else card(k,format(v));}}else if(section.equals("sellers")){Iterator<String> it=o.keys();while(it.hasNext()){String k=it.next();Object v=o.opt(k);if(v instanceof JSONArray)renderArray(k,(JSONArray)v,section);}}}
         else if(data instanceof JSONArray)renderArray(labels.getOrDefault(section,section),(JSONArray)data,section);
@@ -70,7 +92,7 @@ public class MainActivity extends Activity {
     private void renderArray(String title,JSONArray a,String section){card(title,"Записей: "+a.length());for(int i=0;i<a.length();i++){JSONObject row=a.optJSONObject(i);if(row==null)continue;StringBuilder b=new StringBuilder();Iterator<String> it=row.keys();while(it.hasNext()){String k=it.next();Object v=row.opt(k);if(v==null||v==JSONObject.NULL)continue;if(b.length()>0)b.append("\n");b.append(k).append(": ").append(format(v));}card("#"+(i+1),b.toString());if(section.equals("orders")&&row.has("id")){int id=row.optInt("id");String st=row.optString("status");if(Arrays.asList("paid","processing","delivered","disputed").contains(st))addAction("Изменить этап заказа #"+id,()->chooseOrderStatus(id));}}}
     private void chooseOrderStatus(int id){String[] statuses={"В работу","Выдан покупателю","Выполнен","Спор"};String[] values={"processing","delivered","completed","disputed"};new AlertDialog.Builder(this).setTitle("Заказ #"+id).setItems(statuses,(d,w)->new AlertDialog.Builder(this).setMessage("Изменить статус заказа? Денежные операции этим действием не выполняются.").setNegativeButton("Отмена",null).setPositiveButton("Подтвердить",(x,y)->updateOrder(id,values[w])).show()).setNegativeButton("Отмена",null).show();}
     private void updateOrder(int id,String status){io.execute(()->{try{JSONObject b=new JSONObject();b.put("status",status);request(SHOP,"/api/orders/"+id+"/status","POST",b);runOnUiThread(()->load("orders"));}catch(Exception ex){runOnUiThread(()->new AlertDialog.Builder(this).setMessage(message(ex)).setPositiveButton("OK",null).show());}});}
-    private void logout(){io.execute(()->{try{request(SHOP,"/api/logout","POST",new JSONObject());}catch(Exception ignored){}cookies.getCookieStore().removeAll();runOnUiThread(()->showLogin());});}
+    private void logout(){io.execute(()->{try{request(SHOP,"/api/logout","POST",new JSONObject());}catch(Exception ignored){}cookies.getCookieStore().removeAll();runOnUiThread(()->{loggedIn=false;showHome("гость");});});}
     private JSONObject request(String base,String path,String method,JSONObject body)throws Exception{Object o=requestAny(base,path,method,body);if(o instanceof JSONObject)return (JSONObject)o;throw new Exception("Сервер вернул неожиданный формат.");}
     private JSONArray requestArray(String base,String path)throws Exception{Object o=requestAny(base,path,"GET",null);if(o instanceof JSONArray)return (JSONArray)o;throw new Exception("Сервер вернул неожиданный формат.");}
     private Object requestAny(String base,String path,String method,JSONObject body)throws Exception{
