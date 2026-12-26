@@ -59,7 +59,7 @@ async function migrate(){await pool.query(`
 CREATE TABLE IF NOT EXISTS vpn_clients(telegram_id TEXT PRIMARY KEY, region TEXT NOT NULL DEFAULT 'es', client_name TEXT NOT NULL, subscription_url TEXT NOT NULL, expires_at BIGINT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS vpn_orders(order_id TEXT PRIMARY KEY, telegram_id TEXT NOT NULL, region TEXT NOT NULL DEFAULT 'es', term_code TEXT NOT NULL, amount_rub INTEGER NOT NULL, status TEXT NOT NULL, target_expires_at BIGINT, result_json JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 `); }
-app.get("/health",async(_req,res)=>{try{await pool.query("SELECT 1");res.json({ok:true,service:"world-vpn-render",database:"ok",regions:Object.fromEntries(Object.entries(REGIONS).map(([k,v])=>[k,{configured:!!(v.url&&v.token)}]))});}catch{json(res,503,{ok:false});}});
+app.get("/health",async(_req,res)=>{if(!process.env.DATABASE_URL)return res.json({ok:true,service:"world-vpn-render",mode:"setup",database:"not_configured"});try{await pool.query("SELECT 1");res.json({ok:true,service:"world-vpn-render",database:"ok",regions:Object.fromEntries(Object.entries(REGIONS).map(([k,v])=>[k,{configured:!!(v.url&&v.token)}]))});}catch{json(res,503,{ok:false,database:"unavailable"});}});
 app.get("/api/regions",(_req,res)=>res.json(Object.entries(REGIONS).map(([code,r])=>({code,name:r.label,configured:!!(r.url&&r.token)}))));
 app.post("/telegram/webhook",async(req,res)=>{try{
   if(!process.env.TELEGRAM_WEBHOOK_SECRET||!secureEqual(req.get("x-telegram-bot-api-secret-token"),process.env.TELEGRAM_WEBHOOK_SECRET))return json(res,401,{ok:false});
