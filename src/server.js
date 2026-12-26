@@ -66,7 +66,9 @@ app.get("/api/regions",(_req,res)=>res.json(Object.entries(REGIONS).map(([code,r
 app.post("/telegram/webhook",async(req,res)=>{try{
   if(!process.env.TELEGRAM_WEBHOOK_SECRET||!secureEqual(req.get("x-telegram-bot-api-secret-token"),process.env.TELEGRAM_WEBHOOK_SECRET))return json(res,401,{ok:false});
   const m=req.body?.message;if(!m?.chat?.id||!m?.from?.id||typeof m.text!=="string")return res.json({ok:true});
-  const uid=String(m.from.id),chat=m.chat.id,parts=m.text.trim().split(/\s+/),cmd=parts[0].split("@")[0];
+  const uid=String(m.from.id),chat=m.chat.id,rawText=m.text.trim(),parts=rawText.split(/\s+/);let cmd=parts[0].split("@")[0];
+  const menuCommands={"📊 Статус серверов":"/status","🇪🇸 Подключения: Испания":"/inbounds es","🇩🇪 Подключения: Германия":"/inbounds de","🔑 Тестовый ключ: Испания":"/testkey es","🔑 Тестовый ключ: Германия":"/testkey de","ℹ️ Помощь":"/help"};
+  if(menuCommands[rawText]){parts.splice(0,parts.length,...menuCommands[rawText].split(/\s+/));cmd=parts[0];}
   if(!ADMIN_IDS.has(uid)){await telegram("sendMessage",{chat_id:chat,text:"Доступ закрыт. Бот WORLD VPN предназначен для администратора."});return res.json({ok:true});}
   if(cmd==="/start"){await telegram("sendMessage",{chat_id:chat,text:"WORLD VPN ADMIN\n/inbounds es|de — проверить сервер\n/testkey es|de — тестовый ключ на 1 день\n/status — состояние регионов"});}
   else if(cmd==="/status"){const lines=Object.entries(REGIONS).map(([k,r])=>k.toUpperCase()+" "+r.label+": "+(r.url&&r.token?"секреты заданы":"не настроен"));await telegram("sendMessage",{chat_id:chat,text:lines.join("\n")});}
