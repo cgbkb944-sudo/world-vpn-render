@@ -86,5 +86,5 @@ app.post("/api/shop/activate",async(req,res)=>{try{
   catch(e){await pool.query("UPDATE vpn_orders SET status='failed',updated_at=NOW() WHERE order_id=$1",[orderId]);throw e;}
 }catch(e){console.error("shop_activation_error",e.message);json(res,502,{error:"VPN provisioning failed"});}});
 app.use((err,_req,res,_next)=>{console.error("request_error",err.message);json(res,400,{error:"Invalid request"});});
-await migrate();
+if (process.env.DATABASE_URL) { await migrate(); } else { console.warn("DATABASE_URL is missing; service starts in setup mode only"); }
 app.listen(PORT,"0.0.0.0",()=>console.log("WORLD VPN Render API listening on "+PORT));
