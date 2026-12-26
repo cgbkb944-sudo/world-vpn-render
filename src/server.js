@@ -1,0 +1,90 @@
+import express from "express";
+import crypto from "node:crypto";
+import pg from "pg";
+
+const { Pool } = pg;
+const app = express();
+app.disable("x-powered-by");
+app.use(express.json({ limit: "256kb" }));
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_URL?.includes("localhost") ? false : { rejectUnauthorized: false } });
+const PORT = Number(process.env.PORT || 3000);
+const ADMIN_IDS = new Set(String(process.env.ADMIN_TELEGRAM_IDS || "").split(",").map(x => x.trim()).filter(Boolean));
+const TARIFFS = { "1d": { rub:1, days:1, months:0 }, "1w": { rub:29, days:7, months:0 }, "1m": { rub:119, days:0, months:1 }, "2m": { rub:219, days:0, months:2 }, "3m": { rub:309, days:0, months:3 }, "4m": { rub:399, days:0, months:4 }, "5m": { rub:479, days:0, months:5 }, "6m": { rub:549, days:0, months:6 } };
+const REGIONS = {
+  es: { label:"Испания", url:process.env.H1_ES_API_URL, token:process.env.H1_ES_API_TOKEN },
+  de: { label:"Германия", url:process.env.H1_DE_API_URL, token:process.env.H1_DE_API_TOKEN }
+};
+const json = (res, status, data) => res.status(status).json(data);
+function regionCode(value) {
+  const v = String(value || "").trim().toLowerCase();
+  if (["es","spain","исп","испания"].includes(v)) return "es";
+  if (["de","germany","герм","германия"].includes(v)) return "de";
+  return null;
+}
+function assertRegion(code) {
+  const r = REGIONS[code];
+  if (!r?.url || !r?.token) throw new Error("Region " + code + " is not configured");
+  return r;
+}
+async function panel(code, path, method = "GET", body) {
+  const r = assertRegion(code);
+  const response = await fetch(r.url.replace(/\/$/, "") + path, { method, headers:{ authorization:"Bearer " + r.token, "content-type":"application/json", accept:"application/json" }, body:body === undefined ? undefined : JSON.stringify(body), signal:AbortSignal.timeout(25000) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.ok === false) { const e = new Error("H1Cloud " + r.label + " API returned HTTP " + response.status); e.status = response.status; throw e; }
+  return data;
+}
+const pickClient = d => d?.client || d?.data?.client || d?.data || d;
+const subUrl = c => c?.subscription_url || c?.sub_url || c?.subscriptionUrl || null;
+function expiry(c) { const v=c?.expires_at ?? c?.expiry_time ?? c?.expiryTime; if(v==null)return 0; const n=Number(v); if(Number.isFinite(n))return n>1e12?Math.floor(n/1000):Math.floor(n); const p=Date.parse(v);return Number.isFinite(p)?Math.floor(p/1000):0; }
+function addTerm(base, t) { const d=new Date(base*1000); if(t.days)d.setUTCDate(d.getUTCDate()+t.days); if(t.months){const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+t.months);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));} return Math.floor(d.getTime()/1000); }
+async function getClient(code,name) { try{return pickClient(await panel(code,"/clients/"+encodeURIComponent(name)));}catch(e){if(e.status===404)return null;throw e;} }
+async function provision({ region, name, telegramId, termCode, isTest=false, targetExpiry=null }) {
+  const term=isTest?{days:1,months:0}:TARIFFS[termCode]; if(!term)throw new Error("Unknown tariff");
+  const existing=await getClient(region,name), now=Math.floor(Date.now()/1000), exp=Number(targetExpiry)||addTerm(Math.max(now,expiry(existing)),term);
+  let result;
+  if(existing) result=await panel(region,"/clients/"+encodeURIComponent(name),"PATCH",{expires_at:exp});
+  else result=await panel(region,"/create","POST",{name,expires_at:exp,device_limit:isTest?1:Number(process.env.VPN_DEVICE_LIMIT||1),traffic_limit_gb:Number(process.env.VPN_TRAFFIC_LIMIT_GB||0),manual:false});
+  const client=pickClient(result), url=subUrl(client)||subUrl(await getClient(region,name));
+  if(!url)throw new Error("H1Cloud returned no subscription URL");
+  await pool.query("INSERT INTO vpn_clients(telegram_id,region,client_name,subscription_url,expires_at,updated_at) VALUES($1,$2,$3,$4,$5,NOW()) ON CONFLICT(telegram_id) DO UPDATE SET region=EXCLUDED.region,client_name=EXCLUDED.client_name,subscription_url=EXCLUDED.subscription_url,expires_at=EXCLUDED.expires_at,updated_at=NOW()",[String(telegramId),region,name,url,exp]);
+  return {subscription_url:url,expires_at:exp,client_name:name,region};
+}
+async function telegram(method,payload) {
+  if(!process.env.TELEGRAM_BOT_TOKEN)throw new Error("Telegram bot token is not configured");
+  const r=await fetch("https://api.telegram.org/bot"+process.env.TELEGRAM_BOT_TOKEN+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
+  const d=await r.json().catch(()=>({})); if(!r.ok||!d.ok)throw new Error("Telegram API request failed"); return d.result;
+}
+function secureEqual(a,b){if(typeof a!=="string"||typeof b!=="string")return false;const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&crypto.timingSafeEqual(x,y);}
+async function migrate(){await pool.query(`
+CREATE TABLE IF NOT EXISTS vpn_clients(telegram_id TEXT PRIMARY KEY, region TEXT NOT NULL DEFAULT 'es', client_name TEXT NOT NULL, subscription_url TEXT NOT NULL, expires_at BIGINT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE TABLE IF NOT EXISTS vpn_orders(order_id TEXT PRIMARY KEY, telegram_id TEXT NOT NULL, region TEXT NOT NULL DEFAULT 'es', term_code TEXT NOT NULL, amount_rub INTEGER NOT NULL, status TEXT NOT NULL, target_expires_at BIGINT, result_json JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+`); }
+app.get("/health",async(_req,res)=>{try{await pool.query("SELECT 1");res.json({ok:true,service:"world-vpn-render",database:"ok",regions:Object.fromEntries(Object.entries(REGIONS).map(([k,v])=>[k,{configured:!!(v.url&&v.token)}]))});}catch{json(res,503,{ok:false});}});
+app.get("/api/regions",(_req,res)=>res.json(Object.entries(REGIONS).map(([code,r])=>({code,name:r.label,configured:!!(r.url&&r.token)}))));
+app.post("/telegram/webhook",async(req,res)=>{try{
+  if(!process.env.TELEGRAM_WEBHOOK_SECRET||!secureEqual(req.get("x-telegram-bot-api-secret-token"),process.env.TELEGRAM_WEBHOOK_SECRET))return json(res,401,{ok:false});
+  const m=req.body?.message;if(!m?.chat?.id||!m?.from?.id||typeof m.text!=="string")return res.json({ok:true});
+  const uid=String(m.from.id),chat=m.chat.id,parts=m.text.trim().split(/\s+/),cmd=parts[0].split("@")[0];
+  if(!ADMIN_IDS.has(uid)){await telegram("sendMessage",{chat_id:chat,text:"Доступ закрыт. Бот WORLD VPN предназначен для администратора."});return res.json({ok:true});}
+  if(cmd==="/start"){await telegram("sendMessage",{chat_id:chat,text:"WORLD VPN ADMIN\n/inbounds es|de — проверить сервер\n/testkey es|de — тестовый ключ на 1 день\n/status — состояние регионов"});}
+  else if(cmd==="/status"){const lines=Object.entries(REGIONS).map(([k,r])=>k.toUpperCase()+" "+r.label+": "+(r.url&&r.token?"секреты заданы":"не настроен"));await telegram("sendMessage",{chat_id:chat,text:lines.join("\n")});}
+  else if(cmd==="/inbounds"){const c=regionCode(parts[1]);if(!c)await telegram("sendMessage",{chat_id:chat,text:"Укажите регион: /inbounds es или /inbounds de"});else{const d=await panel(c,"/inbounds"),list=d.inbounds||d.items||d.data||[];await telegram("sendMessage",{chat_id:chat,text:"Подключения "+REGIONS[c].label+":\n"+(Array.isArray(list)?list.map(x=>"• "+(x.name||x.tag||"Подключение")+" (ID: "+(x.id??"—")+")").join("\n"):"Список не распознан")});}}
+  else if(cmd==="/testkey"){const c=regionCode(parts[1]);if(!c){await telegram("sendMessage",{chat_id:chat,text:"Укажите регион: /testkey es или /testkey de"});}else{const result=await provision({region:c,name:"worldvpn_test_"+uid+"_"+c,telegramId:uid,isTest:true});await telegram("sendMessage",{chat_id:chat,text:"Тестовый ключ WORLD VPN · "+REGIONS[c].label+" · 1 день\n\n"+result.subscription_url});}}
+  else await telegram("sendMessage",{chat_id:chat,text:"Неизвестная команда. Используйте /start."});
+  res.json({ok:true});
+}catch(e){console.error("telegram_webhook_error",e.message);json(res,500,{error:"Webhook failed"});}});
+app.post("/api/shop/activate",async(req,res)=>{try{
+  const raw=JSON.stringify(req.body);const supplied=(req.get("x-world-shop-signature")||"").replace(/^sha256=/,"");const secret=process.env.WORLD_SHOP_WEBHOOK_SECRET;
+  if(!secret)return json(res,503,{error:"Shop integration is not configured"});
+  const expected=crypto.createHmac("sha256",secret).update(raw).digest("hex");if(!secureEqual(supplied,expected))return json(res,401,{error:"Invalid signature"});
+  const b=req.body||{},orderId=String(b.order_id||""),telegramId=String(b.telegram_id||""),termCode=String(b.term_code||""),t=TARIFFS[termCode],region=regionCode(b.region||b.country||b.server);
+  if(!orderId||!/^\d+$/.test(telegramId)||!t||b.payment_status!=="paid"||Number(b.amount_rub)!==t.rub||!region)return json(res,400,{error:"Invalid paid order payload; region must be es or de"});
+  const old=await pool.query("SELECT * FROM vpn_orders WHERE order_id=$1",[orderId]);if(old.rowCount&&old.rows[0].status==="completed")return res.json(old.rows[0].result_json);
+  const name="tg_"+telegramId,existing=await getClient(region,name),target=old.rowCount?Number(old.rows[0].target_expires_at):addTerm(Math.max(Math.floor(Date.now()/1000),expiry(existing)),t);
+  await pool.query("INSERT INTO vpn_orders(order_id,telegram_id,region,term_code,amount_rub,status,target_expires_at) VALUES($1,$2,$3,$4,$5,'processing',$6) ON CONFLICT(order_id) DO UPDATE SET status='processing',updated_at=NOW()",[orderId,telegramId,region,termCode,t.rub,target]);
+  try{const result=await provision({region,name,telegramId,termCode,targetExpiry:target});await pool.query("UPDATE vpn_orders SET status='completed',result_json=$1,updated_at=NOW() WHERE order_id=$2",[JSON.stringify(result),orderId]);res.json({...result,order_id:orderId});}
+  catch(e){await pool.query("UPDATE vpn_orders SET status='failed',updated_at=NOW() WHERE order_id=$1",[orderId]);throw e;}
+}catch(e){console.error("shop_activation_error",e.message);json(res,502,{error:"VPN provisioning failed"});}});
+app.use((err,_req,res,_next)=>{console.error("request_error",err.message);json(res,400,{error:"Invalid request"});});
+await migrate();
+app.listen(PORT,"0.0.0.0",()=>console.log("WORLD VPN Render API listening on "+PORT));
