@@ -28,21 +28,21 @@ public class MainActivity extends Activity {
     private boolean busy=false,loggedIn=false;
     private final Map<String,String> labels=new LinkedHashMap<>();
     @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);labels.put("overview","Обзор");labels.put("orders","Заказы");labels.put("users","Пользователи");labels.put("staff","Сотрудники");labels.put("products","Каталог");labels.put("finance","Финансы");labels.put("support","Поддержка");labels.put("sellers","Продавцы");labels.put("activity","Журнал");labels.put("servers","Сервисы");showHome("гость");}
-    private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(radius);d.setStroke(1,Color.rgb(31,67,88));return d;}
+    private int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+0.5f);}\n    private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(radius);d.setStroke(1,Color.rgb(31,67,88));return d;}
     private TextView txt(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
     private LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
     private void shell(String title){
-        root=col();root.setBackgroundColor(BG);root.setPadding(18,22,18,14);
-        ScrollView sc=new ScrollView(this);sc.setFillViewport(false);body=col();body.setPadding(0,0,0,24);sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
-        body.addView(txt("WORLD CONTROL CENTER",11,CYAN,true));TextView h=txt(title,24,WHITE,true);h.setPadding(0,5,0,16);body.addView(h);
-        nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER);nav.setPadding(0,8,0,0);nav.setOrientation(LinearLayout.HORIZONTAL);
+        root=col();root.setBackgroundColor(BG);root.setPadding(dp(16),dp(18),dp(16),dp(12));
+        ScrollView sc=new ScrollView(this);sc.setFillViewport(false);body=col();body.setPadding(0,0,0,dp(20));sc.addView(body);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
+        body.addView(txt("WORLD CONTROL CENTER",11,CYAN,true));TextView h=txt(title,24,WHITE,true);h.setPadding(0,dp(5),0,dp(14));body.addView(h);
+        nav=new LinearLayout(this);nav.setGravity(Gravity.CENTER);nav.setPadding(0,dp(8),0,0);nav.setOrientation(LinearLayout.HORIZONTAL);
         Button home=btn("Главная",()->showHome(currentRole));Button shop=btn("SHOP",()->showShop());Button vpn=btn("VPN",()->showVpn());
-        for(Button item:new Button[]{home,shop,vpn}){LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(0,48,1);np.setMargins(3,0,3,0);nav.addView(item,np);}
+        for(Button item:new Button[]{home,shop,vpn}){LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(0,dp(48),1);np.setMargins(dp(3),0,dp(3),0);nav.addView(item,np);}
         root.addView(nav);setContentView(root);
     }
-    private Button btn(String label,Runnable r){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(11);b.setTextColor(CYAN);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(PANEL));b.setOnClickListener(v->r.run());return b;}
-    private void card(String title,String detail){LinearLayout c=col();c.setPadding(15,13,15,13);c.setBackground(shape(PANEL,18));c.addView(txt(title,15,WHITE,true));TextView d=txt(detail,12,MUTED,false);d.setPadding(0,6,0,0);c.addView(d);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,0,0,10);body.addView(c,p);}
-    private void addAction(String label,Runnable r){Button b=btn(label,r);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,49);p.setMargins(0,0,0,8);body.addView(b,p);}
+    private Button btn(String label,Runnable r){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(CYAN);b.setGravity(Gravity.CENTER);b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setMinWidth(0);b.setPadding(dp(10),dp(8),dp(10),dp(8));b.setBackground(shape(PANEL,dp(12)));b.setOnClickListener(v->r.run());return b;}
+    private void card(String title,String detail){LinearLayout c=col();c.setPadding(dp(14),dp(12),dp(14),dp(12));c.setBackground(shape(PANEL,18));c.addView(txt(title,15,WHITE,true));TextView d=txt(detail,12,MUTED,false);d.setPadding(0,dp(6),0,0);c.addView(d);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,0,0,dp(10));body.addView(c,p);}
+    private void addAction(String label,Runnable r){Button b=btn(label,r);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(52));p.setMargins(0,0,0,dp(8));body.addView(b,p);}
     private void requireLogin(Runnable afterLogin){
         if(loggedIn){afterLogin.run();return;}
         EditText e=new EditText(this);e.setSingleLine(true);e.setHint("Почта владельца");e.setInputType(33);
@@ -64,11 +64,11 @@ public class MainActivity extends Activity {
         shell("Центр управления");
         card("Единая панель WORLD","Выбери проект или нужный раздел. Административные действия защищены серверной авторизацией.");
         Button shop=btn("WORLD TG SHOP  ·  МАГАЗИН",()->requireLogin(()->showShop()));
-        shop.setTextSize(16);shop.setTypeface(Typeface.DEFAULT,Typeface.BOLD);shop.setTextColor(BG);shop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(CYAN));
-        LinearLayout.LayoutParams big=new LinearLayout.LayoutParams(-1,76);big.setMargins(0,4,0,12);body.addView(shop,big);
+        shop.setTextSize(16);shop.setTypeface(Typeface.DEFAULT,Typeface.BOLD);shop.setTextColor(BG);shop.setBackground(shape(CYAN,dp(14)));
+        LinearLayout.LayoutParams big=new LinearLayout.LayoutParams(-1,dp(72));big.setMargins(0,dp(4),0,dp(12));body.addView(shop,big);
         Button vpn=btn("WORLD VPN  ·  СЕРВЕРЫ",()->showVpn());
-        vpn.setTextSize(16);vpn.setTypeface(Typeface.DEFAULT,Typeface.BOLD);vpn.setTextColor(WHITE);vpn.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(22,67,86)));
-        LinearLayout.LayoutParams big2=new LinearLayout.LayoutParams(-1,76);big2.setMargins(0,0,0,16);body.addView(vpn,big2);
+        vpn.setTextSize(16);vpn.setTypeface(Typeface.DEFAULT,Typeface.BOLD);vpn.setTextColor(WHITE);vpn.setBackground(shape(Color.rgb(22,67,86),dp(14)));
+        LinearLayout.LayoutParams big2=new LinearLayout.LayoutParams(-1,76);big2.setMargins(0,0,0,dp(16));body.addView(vpn,big2);
         card("БЫСТРЫЙ ДОСТУП","Разделы магазина открываются после подтверждения прав администратора.");
         addAction("ЗАКАЗЫ И ПРОДАЖИ",()->requireLogin(()->load("orders")));
         addAction("ПОЛЬЗОВАТЕЛИ",()->requireLogin(()->load("users")));
