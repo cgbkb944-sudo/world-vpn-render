@@ -5,7 +5,7 @@ import pg from "pg";
 const { Pool } = pg;
 const app = express();
 app.disable("x-powered-by");
-app.use(express.json({ limit: "256kb" }));
+app.use(express.json({ limit: "256kb", verify: (req, _res, buf) => { req.rawBody = Buffer.from(buf); } }));
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_URL?.includes("localhost") ? false : { rejectUnauthorized: false } });
 const PORT = Number(process.env.PORT || 3000);
 const ADMIN_IDS = new Set(String(process.env.ADMIN_TELEGRAM_IDS || "").split(",").map(x => x.trim()).filter(Boolean));
@@ -74,7 +74,7 @@ app.post("/telegram/webhook",async(req,res)=>{try{
   res.json({ok:true});
 }catch(e){console.error("telegram_webhook_error",e.message);json(res,500,{error:"Webhook failed"});}});
 app.post("/api/shop/activate",async(req,res)=>{try{
-  const raw=JSON.stringify(req.body);const supplied=(req.get("x-world-shop-signature")||"").replace(/^sha256=/,"");const secret=process.env.WORLD_SHOP_WEBHOOK_SECRET;
+  const raw=req.rawBody||Buffer.from(JSON.stringify(req.body));const supplied=(req.get("x-world-shop-signature")||"").replace(/^sha256=/,"");const secret=process.env.WORLD_SHOP_WEBHOOK_SECRET;
   if(!secret)return json(res,503,{error:"Shop integration is not configured"});
   const expected=crypto.createHmac("sha256",secret).update(raw).digest("hex");if(!secureEqual(supplied,expected))return json(res,401,{error:"Invalid signature"});
   const b=req.body||{},orderId=String(b.order_id||""),telegramId=String(b.telegram_id||""),termCode=String(b.term_code||""),t=TARIFFS[termCode],region=regionCode(b.region||b.country||b.server);
