@@ -80,7 +80,7 @@ app.post("/telegram/webhook",async(req,res)=>{try{
   else if(cmd==="/help"){await telegram("sendMessage",{chat_id:chat,text:"Панель WORLD VPN ADMIN\\n\\n📊 Статус серверов — проверка настроек регионов.\\n🇪🇸 /inbounds es — список подключений Испании.\\n🇩🇪 /inbounds de — список подключений Германии.\\n🔑 /testkey es|de — тестовый ключ на 1 день.\\n👥 /clients — последние клиенты.\\n🧾 /orders — последние заказы.\\n🔗 /myvpn — ваши ключи.\\n\\nКнопки меню доступны внизу чата."});}
   else await telegram("sendMessage",{chat_id:chat,text:"Неизвестная команда. Нажмите ℹ️ Помощь или используйте /start."});
   res.json({ok:true});
-}catch(e){console.error("telegram_webhook_error",e.message);json(res,500,{error:"Webhook failed"});}});
+}catch(e){console.error("telegram_webhook_error",e.message);try{if(req.body?.message?.chat?.id&&ADMIN_IDS.has(String(req.body.message.from?.id))){const msg=e.message==="Region es is not configured"?"Сервер Испании не настроен: добавьте H1_ES_API_TOKEN в переменные Render.":e.message==="Region de is not configured"?"Сервер Германии не настроен: добавьте H1_DE_API_TOKEN в переменные Render.":"Не удалось выполнить команду. Проверьте настройки сервера и повторите попытку.";await telegram("sendMessage",{chat_id:req.body.message.chat.id,text:msg});}}catch(notifyError){console.error("telegram_admin_error_notice_failed",notifyError.message);}return res.json({ok:true});}});
 app.post("/api/shop/activate",async(req,res)=>{try{
   const raw=req.rawBody||Buffer.from(JSON.stringify(req.body));const supplied=(req.get("x-world-shop-signature")||"").replace(/^sha256=/,"");const secret=process.env.WORLD_SHOP_WEBHOOK_SECRET;
   if(!secret)return json(res,503,{error:"Shop integration is not configured"});
