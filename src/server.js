@@ -64,8 +64,11 @@ CREATE TABLE IF NOT EXISTS vpn_orders(order_id TEXT PRIMARY KEY, telegram_id TEX
 app.get("/health",async(_req,res)=>{if(!process.env.DATABASE_URL)return res.json({ok:true,service:"world-vpn-render",mode:"setup",database:"not_configured"});try{await pool.query("SELECT 1");res.json({ok:true,service:"world-vpn-render",database:"ok",regions:Object.fromEntries(Object.entries(REGIONS).map(([k,v])=>[k,{configured:!!(v.url&&v.token)}]))});}catch{json(res,503,{ok:false,database:"unavailable"});}});
 app.get("/api/regions",(_req,res)=>res.json(Object.entries(REGIONS).map(([code,r])=>({code,name:r.label,configured:!!(r.url&&r.token)}))));
 app.post("/telegram/webhook",async(req,res)=>{try{
-  if(!process.env.TELEGRAM_WEBHOOK_SECRET||!secureEqual(req.get("x-telegram-bot-api-secret-token"),process.env.TELEGRAM_WEBHOOK_SECRET))return json(res,401,{ok:false});
-  const m=req.body?.message;if(!m?.chat?.id||!m?.from?.id||typeof m.text!=="string")return res.json({ok:true});
+  const secretMatched=!!process.env.TELEGRAM_WEBHOOK_SECRET&&secureEqual(req.get("x-telegram-bot-api-secret-token"),process.env.TELEGRAM_WEBHOOK_SECRET);
+  if(!secretMatched){console.error("telegram_webhook_rejected: secret header missing or mismatched");return json(res,401,{ok:false});}
+  const m=req.body?.message;
+  console.log("telegram_update_received",JSON.stringify({update_id:req.body?.update_id??null,from_id:m?.from?.id??null,chat_id:m?.chat?.id??null,message_type:m?.text!==undefined?"text":m?"non_text":"other"}));
+  if(!m?.chat?.id||!m?.from?.id||typeof m.text!=="string")return res.json({ok:true});
   const uid=String(m.from.id),chat=m.chat.id,rawText=m.text.trim(),parts=rawText.split(/\s+/);let cmd=parts[0].split("@")[0];
   const menuCommands={"📊 Статус серверов":"/status","🇪🇸 Подключения: Испания":"/inbounds es","🇩🇪 Подключения: Германия":"/inbounds de","🔑 Тестовый ключ: Испания":"/testkey es","🔑 Тестовый ключ: Германия":"/testkey de","👥 Клиенты":"/clients","🧾 Заказы":"/orders","🔗 Мои ключи":"/myvpn","ℹ️ Помощь":"/help"};
   if(menuCommands[rawText]){parts.splice(0,parts.length,...menuCommands[rawText].split(/\s+/));cmd=parts[0];}
@@ -99,6 +102,10 @@ async function registerTelegramWebhook(attempt=1) {
   try {
     await telegram("setWebhook", { url: "https://world-vpn-render.onrender.com/telegram/webhook", secret_token: process.env.TELEGRAM_WEBHOOK_SECRET, allowed_updates: ["message"] });
     console.log("Telegram webhook registered");
+    const me=await telegram("getMe",{});
+    const hook=await telegram("getWebhookInfo",{});
+    console.log("Telegram bot identity",JSON.stringify({id:me?.id,username:me?.username,first_name:me?.first_name}));
+    console.log("Telegram webhook status",JSON.stringify({url:hook?.url,pending_update_count:hook?.pending_update_count,last_error_date:hook?.last_error_date,last_error_message:hook?.last_error_message,allowed_updates:hook?.allowed_updates}));
   } catch (e) {
     console.error("Telegram webhook registration failed (attempt "+attempt+"):", e.message);
     const delay = Math.min(300000, 5000 * (2 ** Math.min(attempt-1, 6)));
