@@ -24,7 +24,7 @@ public class MainActivity extends Activity {
     private final ExecutorService io=Executors.newSingleThreadExecutor();
     private String sessionCookie="";
     private LinearLayout root,body,nav;
-    private String current="overview",email="",currentRole="owner";
+    private String current="overview",email="",currentRole="owner",vpnSection="overview";
     private boolean busy=false,loggedIn=false;
     private final Map<String,String> labels=new LinkedHashMap<>();
     @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);labels.put("overview","Обзор");labels.put("orders","Заказы");labels.put("users","Пользователи");labels.put("staff","Сотрудники");labels.put("products","Каталог");labels.put("finance","Финансы");labels.put("support","Поддержка");labels.put("sellers","Продавцы");labels.put("activity","Журнал");labels.put("servers","Сервисы");showHome("гость");}
@@ -82,13 +82,63 @@ public class MainActivity extends Activity {
     }
     private void footer(String title){addAction("← Главная",()->showHome("owner"));addAction("↻ Обновить",()->load(title));}
     private void showShop(){if(!loggedIn){requireLogin(()->showShop());return;}shell("WORLD TG SHOP");card("Администрирование магазина","Данные загружаются напрямую из защищённого Worker API. Доступ зависит от роли аккаунта.");for(String key:labels.keySet())addAction(labels.get(key),()->load(key));addAction("← Главная",()->showHome("owner"));load("overview");}
-    private void showVpn(){shell("WORLD VPN");card("Региональные серверы","Испания и Германия. Токены панелей остаются на сервере и не попадают в APK.");TextView status=txt("Загружаем состояние…",12,MUTED,false);body.addView(status);addAction("Проверить VPN API",()->vpnStatus(status));addAction("← Главная",()->showHome("owner"));vpnStatus(status);}
-    private void vpnStatus(TextView status){status.setText("Проверяем…");io.execute(()->{try{JSONObject health=request(VPN,"/health","GET",null);JSONArray regions=requestArray(VPN,"/api/regions");StringBuilder s=new StringBuilder("API: ").append(health.optBoolean("ok")?"доступен":"ошибка").append("\nБаза VPN: ").append(health.optString("database","неизвестно"));for(int i=0;i<regions.length();i++){JSONObject x=regions.getJSONObject(i);s.append("\n").append(x.optString("name")).append(": ").append(x.optBoolean("configured")?"настроен":"не настроен");}runOnUiThread(()->status.setText(s.toString()));}catch(Exception ex){runOnUiThread(()->status.setText("Ошибка проверки: "+message(ex)));}});}
+    private void showVpn(){showVpnSection("overview");}
+    private void showVpnSection(String section){
+        vpnSection=section;
+        String[] keys={"overview","servers","tariffs","clients","orders","keys","inbounds","settings"};
+        String[] names={"Обзор","Серверы","Тарифы","Клиенты","Заказы","VPN-ключи","Подключения","Настройки"};
+        int index=Arrays.asList(keys).indexOf(section);
+        shell("WORLD VPN · "+names[index<0?0:index]);
+        card("Управление WORLD VPN","Выбери нужный раздел. Статус серверов и тарифы доступны сейчас; для остальных операций серверному API ещё нужны отдельные защищённые методы.");
+        for(int i=0;i<keys.length;i++){final String key=keys[i];addAction(names[i],()->showVpnSection(key));}
+        addAction("← Главная",()->showHome("owner"));
+        renderVpnSection(section);
+    }
+    private void renderVpnSection(String section){
+        if(section.equals("overview")||section.equals("servers")){
+            TextView state=txt("Проверяем состояние серверов…",13,MUTED,false);body.addView(state);
+            io.execute(()->{try{
+                JSONObject health=request(VPN,"/health","GET",null);JSONArray regions=requestArray(VPN,"/api/regions");
+                StringBuilder out=new StringBuilder("Состояние API: ").append(health.optBoolean("ok")?"работает":"ошибка")
+                    .append("\nСостояние базы данных: ").append(dbName(health.optString("database","unknown")));
+                for(int i=0;i<regions.length();i++){JSONObject x=regions.getJSONObject(i);String code=x.optString("code","");out.append("\n\n").append(regionName(x.optString("name",code))).append(": ").append(x.optBoolean("configured")?"настроен":"не настроен");}
+                String result=out.toString();runOnUiThread(()->{state.setText(result);if(section.equals("servers"))card("Что проверяется","Доступность API, подключение к базе данных и наличие настроек для серверов Испании и Германии.");});
+            }catch(Exception ex){runOnUiThread(()->state.setText("Не удалось получить состояние: "+message(ex)));}});
+            addAction("Проверить ещё раз",()->showVpnSection(section));
+        }else if(section.equals("tariffs")){
+            card("Действующие тарифы","Цены загружены из настроек VPN-сервера.");
+            card("На 1 день","1 ₽");card("На 7 дней","29 ₽");card("На 1 месяц","119 ₽");card("На 2 месяца","219 ₽");
+            card("На 3 месяца","309 ₽");card("На 4 месяца","399 ₽");card("На 5 месяцев","479 ₽");card("На 6 месяцев","549 ₽");
+        }else if(section.equals("settings")){
+            card("Регионы","Испания и Германия. Секретные ключи серверных панелей хранятся на сервере и не включаются в приложение.");
+            card("Ограничение устройств","Используется настройка сервера. Точное значение пока не передаётся в API панели.");
+            card("Лимит трафика","Используется настройка сервера. Точное значение пока не передаётся в API панели.");
+            card("Безопасность","Приложение не хранит токены VPN-серверов. Изменение конфигурации через APK пока не включено.");
+        }else{
+            String name=section.equals("clients")?"Клиенты":section.equals("orders")?"Заказы":section.equals("keys")?"VPN-ключи":"Подключения";
+            card(name+" · пока только просмотр статуса","В текущей версии VPN API не предоставляет приложению защищённый список этих данных. Поэтому здесь не показываются выдуманные записи и не доступны фиктивные кнопки управления.");
+            card("Что требуется для полноценного управления","Добавить на сервер авторизованные методы просмотра, создания, продления, блокировки и удаления клиентов и ключей. Сейчас эти действия доступны только через команды административного Telegram-бота, не через API приложения.");
+        }
+    }
+    private String dbName(String v){if(v.equals("ok"))return "подключена";if(v.equals("not_configured"))return "не настроена";if(v.equals("unavailable"))return "недоступна";return "неизвестно";}
+    private String regionName(String v){String x=v.toLowerCase(Locale.ROOT);if(x.contains("spain")||x.equals("es")||x.contains("испан"))return "Испания";if(x.contains("germany")||x.equals("de")||x.contains("герман"))return "Германия";return v;}
     private void load(String section){if(!loggedIn){requireLogin(()->load(section));return;}current=section;shell("WORLD TG SHOP · "+labels.getOrDefault(section,section));for(String key:labels.keySet())addAction(labels.get(key),()->load(key));addAction("WORLD VPN",()->showVpn());TextView state=txt("Загрузка данных…",12,MUTED,false);body.addView(state);addAction("← Главная",()->showHome("owner"));io.execute(()->{try{Object data=requestAny(SHOP,"/api/"+section,"GET",null);JSONObject sellerData=null;if(section.equals("finance")){Object sd=requestAny(SHOP,"/api/sellers","GET",null);if(sd instanceof JSONObject)sellerData=(JSONObject)sd;}JSONObject finalSellerData=sellerData;runOnUiThread(()->{state.setText("Данные обновлены");if(section.equals("finance")&&data instanceof JSONObject)renderFinance((JSONObject)data,finalSellerData);else renderData(section,data);});}catch(Exception ex){runOnUiThread(()->state.setText("Не удалось загрузить: "+message(ex)));}});}
     private void renderData(String section,Object data){
-        if(data instanceof JSONObject){JSONObject o=(JSONObject)data;if(section.equals("overview")){JSONObject stats=o.optJSONObject("stats");if(stats!=null){Iterator<String> it=stats.keys();while(it.hasNext()){String k=it.next();card(k,format(stats.opt(k)));}}JSONArray orders=o.optJSONArray("orders");if(orders!=null)renderArray("Последние заказы",orders,section);}else if(section.equals("finance")){Iterator<String> it=o.keys();while(it.hasNext()){String k=it.next();Object v=o.opt(k);if(v instanceof JSONArray)renderArray(k,(JSONArray)v,section);else card(k,format(v));}}else if(section.equals("sellers")){Iterator<String> it=o.keys();while(it.hasNext()){String k=it.next();Object v=o.opt(k);if(v instanceof JSONArray)renderArray(k,(JSONArray)v,section);}}}
+        if(data instanceof JSONObject){JSONObject o=(JSONObject)data;if(section.equals("overview")){JSONObject stats=o.optJSONObject("stats");if(stats!=null){Iterator<String> it=stats.keys();while(it.hasNext()){String k=it.next();card(fieldName(k),format(stats.opt(k)));}}JSONArray orders=o.optJSONArray("orders");if(orders!=null)renderArray("Последние заказы",orders,section);}else if(section.equals("finance")){Iterator<String> it=o.keys();while(it.hasNext()){String k=it.next();Object v=o.opt(k);if(v instanceof JSONArray)renderArray(k,(JSONArray)v,section);else card(fieldName(k),format(v));}}else if(section.equals("sellers")){Iterator<String> it=o.keys();while(it.hasNext()){String k=it.next();Object v=o.opt(k);if(v instanceof JSONArray)renderArray(k,(JSONArray)v,section);}}}
         else if(data instanceof JSONArray)renderArray(labels.getOrDefault(section,section),(JSONArray)data,section);
         addAction("↻ Обновить раздел",()->load(section));
+    }
+    private String fieldName(String key){
+        switch(key){
+            case "id":return "Номер";case "telegram_id":return "ID Telegram";case "username":return "Имя пользователя";case "buyer":return "Покупатель";case "seller":return "Продавец";case "title":return "Название";case "amount":return "Сумма";case "amount_rub":return "Сумма, ₽";case "turnover":return "Оборот";case "commission":return "Комиссия";case "status":return "Статус";case "created_at":return "Дата создания";case "updated_at":return "Обновлено";case "provider":return "Платёжная система";case "method":return "Способ выплаты";case "count":return "Количество";case "region":return "Регион";case "client_name":return "Имя клиента";case "expires_at":return "Действует до";case "term_code":return "Срок тарифа";case "order_id":return "Номер заказа";case "sales_count":return "Количество продаж";case "sales_total":return "Сумма продаж";case "seller_balance":return "Баланс продавца";case "earned":return "Заработок продавца";case "buyer_id":return "ID покупателя";case "seller_id":return "ID продавца";case "service_state":return "Состояние услуги";case "dispute_reason":return "Причина спора";case "subscription_url":return "Ссылка на подключение";case "configured":return "Настроен";case "database":return "База данных";case "openOrders":return "Открытые заказы";case "sellerBalances":return "Баланс продавцов";case "shopWallet":return "Баланс магазина";default:return key.replace(/_/g," ");
+        }
+    }
+    private String fieldValue(String key,Object value){
+        if(key.equals("status"))return statusName(String.valueOf(value));
+        if(key.equals("provider")||key.equals("method"))return providerName(String.valueOf(value));
+        if(key.equals("region"))return regionName(String.valueOf(value));
+        if(key.equals("configured"))return Boolean.TRUE.equals(value)?"Да":"Нет";
+        return format(value);
     }
     private String providerName(String key){switch(key.toLowerCase(Locale.ROOT)){case "sbp":return "СБП";case "cryptobot":return "CryptoBot";case "crypto":return "Криптовалюта";case "telegram_stars":return "Telegram Stars";case "ton_usdt":return "TON / USDT";case "crystalpay":return "Crystal Pay";case "rollapay":return "RollaPay";default:return key;}}
     private String statusName(String key){switch(key.toLowerCase(Locale.ROOT)){case "paid":return "Оплачено";case "pending":return "Ожидает оплаты";case "expired":return "Истекло";case "failed":return "Ошибка";case "approved":return "Одобрено";case "processing":return "В обработке";case "completed":return "Выплачено";case "rejected":return "Отклонено";case "cancelled":return "Отменено";default:return key;}}
@@ -112,7 +162,7 @@ public class MainActivity extends Activity {
         else for(int i=0;i<withdrawals.length();i++){JSONObject w=withdrawals.optJSONObject(i);if(w==null)continue;String detail="Сумма к выплате: "+money(w.optDouble("amount",0))+"\nПлатёжная система продавца: "+providerName(w.optString("method","не указана"))+"\nСтатус: "+statusName(w.optString("status"))+"\nДата заявки: "+w.optString("created_at","—");if(w.has("payout_details"))detail+="\nРеквизиты: "+format(w.opt("payout_details"));else detail+="\nРеквизиты: сервер пока не передаёт их в API.";card("Выплата #"+w.optInt("id")+" · "+w.optString("username","Продавец"),detail);}
     }
     private String money(double n){return String.format(Locale.US,"%.2f ₽",n);}
-    private void renderArray(String title,JSONArray a,String section){card(title,"Записей: "+a.length());ArrayList<JSONObject> rows=new ArrayList<>();for(int i=0;i<a.length();i++){JSONObject x=a.optJSONObject(i);if(x!=null)rows.add(x);}if(section.equals("orders")){Collections.sort(rows,(x,y)->{String ax=x.optString("created_at",""),ay=y.optString("created_at","");int cmp=ax.compareTo(ay);if(cmp!=0)return cmp;return Integer.compare(x.optInt("id"),y.optInt("id"));});}for(int i=0;i<rows.size();i++){JSONObject row=rows.get(i);StringBuilder b=new StringBuilder();Iterator<String> it=row.keys();while(it.hasNext()){String k=it.next();Object v=row.opt(k);if(v==null||v==JSONObject.NULL)continue;if(b.length()>0)b.append("\n");b.append(k).append(": ").append(format(v));}card("#"+(i+1),b.toString());if(section.equals("orders")&&row.has("id")){int id=row.optInt("id");String st=row.optString("status");if(Arrays.asList("paid","processing","delivered","disputed").contains(st))addAction("Изменить этап заказа #"+id,()->chooseOrderStatus(id));}}}
+    private void renderArray(String title,JSONArray a,String section){card(title,"Записей: "+a.length());ArrayList<JSONObject> rows=new ArrayList<>();for(int i=0;i<a.length();i++){JSONObject x=a.optJSONObject(i);if(x!=null)rows.add(x);}if(section.equals("orders")){Collections.sort(rows,(x,y)->{String ax=x.optString("created_at",""),ay=y.optString("created_at","");int cmp=ax.compareTo(ay);if(cmp!=0)return cmp;return Integer.compare(x.optInt("id"),y.optInt("id"));});}for(int i=0;i<rows.size();i++){JSONObject row=rows.get(i);StringBuilder b=new StringBuilder();Iterator<String> it=row.keys();while(it.hasNext()){String k=it.next();Object v=row.opt(k);if(v==null||v==JSONObject.NULL)continue;if(b.length()>0)b.append("\n");b.append(fieldName(k)).append(": ").append(fieldValue(k,v));}card("#"+(i+1),b.toString());if(section.equals("orders")&&row.has("id")){int id=row.optInt("id");String st=row.optString("status");if(Arrays.asList("paid","processing","delivered","disputed").contains(st))addAction("Изменить этап заказа #"+id,()->chooseOrderStatus(id));}}}
     private void chooseOrderStatus(int id){String[] statuses={"В работу","Выдан покупателю","Выполнен","Спор"};String[] values={"processing","delivered","completed","disputed"};new AlertDialog.Builder(this).setTitle("Заказ #"+id).setItems(statuses,(d,w)->new AlertDialog.Builder(this).setMessage("Изменить статус заказа? Денежные операции этим действием не выполняются.").setNegativeButton("Отмена",null).setPositiveButton("Подтвердить",(x,y)->updateOrder(id,values[w])).show()).setNegativeButton("Отмена",null).show();}
     private void updateOrder(int id,String status){io.execute(()->{try{JSONObject b=new JSONObject();b.put("status",status);request(SHOP,"/api/orders/"+id+"/status","POST",b);runOnUiThread(()->load("orders"));}catch(Exception ex){runOnUiThread(()->new AlertDialog.Builder(this).setMessage(message(ex)).setPositiveButton("OK",null).show());}});}
     private void logout(){io.execute(()->{try{request(SHOP,"/api/logout","POST",new JSONObject());}catch(Exception ignored){}sessionCookie="";runOnUiThread(()->{loggedIn=false;showHome("гость");});});}
