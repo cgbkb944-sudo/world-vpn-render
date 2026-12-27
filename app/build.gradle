@@ -6,7 +6,7 @@ android {
         applicationId 'com.world.controlcenter'
         minSdk 29
         targetSdk 35
-        versionCode 9
-        versionName '0.8.0-finance'
+        versionCode 10
+        versionName '0.9.0-russian-vpn'
     }
 }
