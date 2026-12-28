@@ -84,7 +84,7 @@ app.post("/telegram/webhook",async(req,res)=>{try{
   else await telegram("sendMessage",{chat_id:chat,text:"Неизвестная команда. Нажмите ℹ️ Помощь или используйте /start."});
   res.json({ok:true});
 }catch(e){console.error("telegram_webhook_error",e.message);try{if(req.body?.message?.chat?.id&&ADMIN_IDS.has(String(req.body.message.from?.id))){const msg=e.message==="Region es is not configured"?"Сервер Испании не настроен: добавьте H1_ES_API_TOKEN в переменные Render.":e.message==="Region de is not configured"?"Сервер Германии не настроен: добавьте H1_DE_API_TOKEN в переменные Render.":"Не удалось выполнить команду. Проверьте настройки сервера и повторите попытку.";await telegram("sendMessage",{chat_id:req.body.message.chat.id,text:msg});}}catch(notifyError){console.error("telegram_admin_error_notice_failed",notifyError.message);}return res.json({ok:true});}});
-app.post("/api/shop/activate",async(req,res)=>{try{
+app.post("/api/shop/activate",async(req,res)=>{console.log("shop_activation_received",JSON.stringify({order_id:String(req.body?.order_id||""),region:String(req.body?.region||""),term_code:String(req.body?.term_code||""),body_bytes:req.rawBody?.length||0}));try{
   const raw=req.rawBody||Buffer.from(JSON.stringify(req.body));const supplied=(req.get("x-world-shop-signature")||"").replace(/^sha256=/,"");const secret=process.env.WORLD_SHOP_WEBHOOK_SECRET;
   if(!secret)return json(res,503,{error:"Shop integration is not configured"});
   const expected=crypto.createHmac("sha256",secret).update(raw).digest("hex");if(!secureEqual(supplied,expected))return json(res,401,{error:"Invalid signature"});
@@ -95,7 +95,7 @@ app.post("/api/shop/activate",async(req,res)=>{try{
   await pool.query("INSERT INTO vpn_orders(order_id,telegram_id,region,term_code,amount_rub,status,target_expires_at) VALUES($1,$2,$3,$4,$5,'processing',$6) ON CONFLICT(order_id) DO UPDATE SET status='processing',updated_at=NOW()",[orderId,telegramId,region,termCode,t.rub,target]);
   try{const result=await provision({region,name,telegramId,termCode,targetExpiry:target});await pool.query("UPDATE vpn_orders SET status='completed',result_json=$1,updated_at=NOW() WHERE order_id=$2",[JSON.stringify(result),orderId]);res.json({...result,order_id:orderId});}
   catch(e){await pool.query("UPDATE vpn_orders SET status='failed',updated_at=NOW() WHERE order_id=$1",[orderId]);throw e;}
-}catch(e){console.error("shop_activation_error",e.message);json(res,502,{error:"VPN provisioning failed"});}});
+}catch(e){console.error("shop_activation_error",JSON.stringify({message:e.message,status:e.status,order_id:String(req.body?.order_id||""),region:String(req.body?.region||"")}));json(res,502,{error:e.message||"VPN provisioning failed"});}});
 app.use((err,_req,res,_next)=>{console.error("request_error",err.message);json(res,400,{error:"Invalid request"});});
 if (process.env.DATABASE_URL) { await migrate(); } else { console.warn("DATABASE_URL is missing; service starts in setup mode only"); }
 async function registerTelegramWebhook(attempt=1) {
