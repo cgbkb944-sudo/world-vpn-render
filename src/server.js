@@ -152,7 +152,7 @@ app.post("/api/shop/activate",async(req,res)=>{console.log("shop_activation_rece
     const results=[];
     for(const code of ["es","de"]) results.push(await provision({region:code,name,telegramId,termCode,targetExpiry:target}));
     const result={subscription_url:results[0].subscription_url,expires_at:target,regions:["es","de"],order_id:orderId};
-    await pool.query("UPDATE vpn_orders SET status='completed',result_json=$1,updated_at=NOW() WHERE order_id=$2",[JSON.stringify(result),orderId]);res.json(result);
+    await pool.query("UPDATE vpn_orders SET status='completed',result_json=$1,updated_at=NOW() WHERE order_id=$2",[JSON.stringify(result),orderId]);res.json(result);}
   catch(e){await pool.query("UPDATE vpn_orders SET status='failed',updated_at=NOW() WHERE order_id=$1",[orderId]);throw e;}
 }catch(e){console.error("shop_activation_error",JSON.stringify({message:e.message,status:e.status,order_id:String(req.body?.order_id||""),region:String(req.body?.region||"")}));json(res,502,{error:e.message||"VPN provisioning failed"});}});
 app.use((err,_req,res,_next)=>{console.error("request_error",err.message);json(res,400,{error:"Invalid request"});});
